@@ -11,7 +11,7 @@ import (
 	"github.com/google/go-tpm/tpm2/transport"
 )
 
-// TPMTagIdentity implements the p256tag identity handler
+// TPMTagIdentity implements the p256tag and p256tagv2 identity handler
 type TPMTagIdentity struct {
 	tpm      transport.TPMCloser
 	identity *Identity
@@ -25,7 +25,7 @@ func NewTPMTagIdentity(tpm transport.TPMCloser, pin func() ([]byte, error), iden
 var _ age.Identity = &TPMTagIdentity{}
 
 func (t *TPMTagIdentity) unwrap(block *age.Stanza) ([]byte, error) {
-	if len(block.Args) < 2 || block.Type != "p256tag" {
+	if len(block.Args) < 2 || (block.Type != "p256tag" && block.Type != "p256tagv2") {
 		return nil, age.ErrIncorrectIdentity
 	}
 
@@ -44,12 +44,25 @@ func (t *TPMTagIdentity) unwrap(block *age.Stanza) ([]byte, error) {
 		return nil, fmt.Errorf("unwrap: failed to get recipient from identity %v", err)
 	}
 
-	itag, err := rsp.Tag(sessionKey)
+	// age 1.4 writes p256tagv2 (new tag and HPKE label); p256tag is the age 1.3 form.
+	label := "age-encryption.org/p256tag"
+	tagFn := rsp.Tag
+	if block.Type == "p256tagv2" {
+		label = "age-encryption.org/p256tagv2"
+		tagFn = rsp.TagV2
+	}
+	itag, err := tagFn(sessionKey)
 	if err != nil {
 		return nil, fmt.Errorf("unwrap: failed to get tag from recipient: %v", err)
 	}
 
 	// Check if we are dealing with the correct key
+	if len(tag) == 0 {
+		return nil, age.ErrIncorrectIdentity
+	}
+	if len(itag) > len(tag) {
+		itag = itag[:len(tag)]
+	}
 	if subtle.ConstantTimeCompare(tag, itag) != 1 {
 		return nil, age.ErrIncorrectIdentity
 	}
@@ -65,7 +78,7 @@ func (t *TPMTagIdentity) unwrap(block *age.Stanza) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to unwrap file key: %v", err)
 	}
-	r, err := hpke.NewRecipient(sessionKey, k, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), []byte("age-encryption.org/p256tag"))
+	r, err := hpke.NewRecipient(sessionKey, k, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), []byte(label))
 	if err != nil {
 		return nil, fmt.Errorf("failed to unwrap file key: %v", err)
 	}
