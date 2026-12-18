@@ -9,7 +9,7 @@ import (
 	sim "github.com/google/go-tpm-tools/simulator"
 	"github.com/google/go-tpm/tpm2"
 	"github.com/google/go-tpm/tpm2/transport"
-	"github.com/google/go-tpm/tpm2/transport/linuxtpm"
+	"github.com/google/go-tpm/tpm2/transport/windowstpm"
 	"github.com/google/go-tpm/tpmutil"
 )
 
@@ -48,12 +48,7 @@ func NewTPM(tpmPath string) (transport.TPMCloser, error) {
 	if os.Getenv("_AGE_TPM_SIMULATOR") != "" {
 		return GetFixedSim()
 	}
-
-	// If we don't pass a path to OpenTPM then we have the tpmrm0 and tpm0 fallbacks
-	if tpmPath != "" {
-		return linuxtpm.Open(tpmPath)
-	}
-	return linuxtpm.Open("/dev/tpmrm0")
+	return windowstpm.Open()
 }
 
 // shadow the unexported interface from go-tpm
